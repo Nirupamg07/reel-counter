@@ -1,0 +1,17 @@
+name: Generate Keystore Once
+on: workflow_dispatch
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create permanent debug.keystore
+        run: |
+          keytool -genkey -v -keystore debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          base64 -w 0 debug.keystore > debug_keystore_base64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keystore-base64
+          path: debug_keystore_base64.txt
