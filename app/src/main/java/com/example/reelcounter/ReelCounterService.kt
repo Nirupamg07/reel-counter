@@ -106,4 +106,9 @@ class ReelCounterService : AccessibilityService() {
     override fun onInterrupt() {
         hideOverlay()
     }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        hideOverlay()
+    }
 }
