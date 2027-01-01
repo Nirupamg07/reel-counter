@@ -21,7 +21,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - - name: Restore permanent debug keystore
+      - name: Restore permanent debug keystore
         run: |
           mkdir -p ~/.android
           printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d ' \n\r\t' | base64 -d > ~/.android/debug.keystore
