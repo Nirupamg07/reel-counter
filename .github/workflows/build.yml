@@ -4,8 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+
 permissions:
   contents: write
+
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -39,11 +41,11 @@ jobs:
         with:
           name: reel-counter-apk
           path: app/build/outputs/apk/debug/app-debug.apk
-       - name: Publish APK to GitHub Releases
-         uses: softprops/action-gh-release@v3
-         with:
-           tag_name: v1.${{ github.run_number }}
-           name: Build #${{ github.run_number }}
-           files: app/build/outputs/apk/debug/app-debug.apk
-         env:
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Build #${{ github.run_number }}
+          files: app/build/outputs/apk/debug/app-debug.apk
+        env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
