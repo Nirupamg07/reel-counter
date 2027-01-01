@@ -17,6 +17,7 @@ import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class ReelCounterService : AccessibilityService() {
 
@@ -34,6 +35,7 @@ class ReelCounterService : AccessibilityService() {
     private var lastCountTime = 0L
     private var lastReelIndex = -1
     private val SCROLL_COOLDOWN_MS = 450L
+    private val SHORTS_SWIPE_COOLDOWN_MS = 900L
 
     private var lastActivePkg: String? = null
     private var lastNonShortEventTime = 0L
@@ -94,14 +96,10 @@ class ReelCounterService : AccessibilityService() {
             showOverlay()
 
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                val currentIndex = event.fromIndex
-                if (currentIndex >= 0 && currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
-                    if (lastReelIndex != -1) {
-                        val newCount = incrementCountToday()
-                        reelCountText?.text = "$newCount"
-                    }
-                    lastReelIndex = currentIndex
-                    lastCountTime = now
+                if (pkg == "com.google.android.youtube") {
+                    handleYouTubeShortsScroll(event, now)
+                } else {
+                    handleIndexedScroll(event, now)
                 }
             }
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -117,6 +115,42 @@ class ReelCounterService : AccessibilityService() {
             hideOverlay()
             lastReelIndex = -1
             lastActivePkg = null
+        }
+    }
+
+    private fun handleIndexedScroll(event: AccessibilityEvent, now: Long) {
+        val currentIndex = event.fromIndex
+        if (currentIndex >= 0 && currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
+            if (lastReelIndex != -1) {
+                val newCount = incrementCountToday()
+                reelCountText?.text = "$newCount"
+            }
+            lastReelIndex = currentIndex
+            lastCountTime = now
+        }
+    }
+
+    private fun handleYouTubeShortsScroll(event: AccessibilityEvent, now: Long) {
+        val currentIndex = event.fromIndex
+        if (currentIndex >= 0) {
+            if (currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
+                if (lastReelIndex != -1) {
+                    val newCount = incrementCountToday()
+                    reelCountText?.text = "$newCount"
+                }
+                lastReelIndex = currentIndex
+                lastCountTime = now
+            }
+            return
+        }
+
+        // YouTube Shorts often reports fromIndex = -1; use vertical scroll delta + cooldown
+        val deltaY = abs(event.scrollDeltaY)
+        val hasMeaningfulScroll = deltaY >= 80 || (event.scrollDeltaY == 0 && event.toIndex >= 0)
+        if (hasMeaningfulScroll && now - lastCountTime > SHORTS_SWIPE_COOLDOWN_MS) {
+            val newCount = incrementCountToday()
+            reelCountText?.text = "$newCount"
+            lastCountTime = now
         }
     }
 
@@ -141,7 +175,6 @@ class ReelCounterService : AccessibilityService() {
             }
         }
 
-        // Fallback: if the overlay is already up on YouTube and a scroll event fires, stay active
         return overlayView != null &&
             lastActivePkg == "com.google.android.youtube" &&
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
