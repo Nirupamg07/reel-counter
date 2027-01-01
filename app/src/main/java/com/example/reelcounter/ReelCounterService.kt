@@ -35,6 +35,10 @@ class ReelCounterService : AccessibilityService() {
     private var lastReelIndex = -1
     private val SCROLL_COOLDOWN_MS = 450L
 
+    private var lastActivePkg: String? = null
+    private var lastNonShortEventTime = 0L
+    private val HIDE_GRACE_MS = 1200L
+
     private val ticker = object : Runnable {
         override fun run() {
             if (overlayView == null) {
@@ -66,27 +70,31 @@ class ReelCounterService : AccessibilityService() {
 
         if (pkg == "com.android.systemui" || pkg == packageName) return
 
+        val now = System.currentTimeMillis()
+
         if (pkg != "com.instagram.android" && pkg != "com.google.android.youtube") {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 hideOverlay()
                 lastReelIndex = -1
+                lastActivePkg = null
             }
             return
         }
 
-        val root = rootInActiveWindow ?: return
-        val onReelsOrShorts = when (pkg) {
-            "com.instagram.android" -> isInstagramReels(root)
-            "com.google.android.youtube" -> isYouTubeShorts(root)
+        val root = rootInActiveWindow
+        val isReelsOrShorts = when (pkg) {
+            "com.instagram.android" -> root != null && isInstagramReels(root)
+            "com.google.android.youtube" -> isYouTubeShorts(root, event)
             else -> false
         }
 
-        if (onReelsOrShorts) {
+        if (isReelsOrShorts) {
+            lastActivePkg = pkg
+            lastNonShortEventTime = 0L
             showOverlay()
+
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
                 val currentIndex = event.fromIndex
-                val now = System.currentTimeMillis()
-
                 if (currentIndex >= 0 && currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
                     if (lastReelIndex != -1) {
                         val newCount = incrementCountToday()
@@ -97,19 +105,62 @@ class ReelCounterService : AccessibilityService() {
                 }
             }
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (lastActivePkg == "com.google.android.youtube" && pkg == "com.google.android.youtube") {
+                if (lastNonShortEventTime == 0L) {
+                    lastNonShortEventTime = now
+                    return
+                }
+                if (now - lastNonShortEventTime < HIDE_GRACE_MS) {
+                    return
+                }
+            }
             hideOverlay()
             lastReelIndex = -1
+            lastActivePkg = null
         }
     }
 
     private fun isInstagramReels(root: AccessibilityNodeInfo): Boolean {
-        val ids = listOf("com.instagram.android:id/clips_viewer_view_pager")
-        return ids.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
+        val reelsIds = listOf("com.instagram.android:id/clips_viewer_view_pager")
+        return reelsIds.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
     }
 
-    private fun isYouTubeShorts(root: AccessibilityNodeInfo): Boolean {
-        val ids = listOf("com.google.android.youtube:id/reel_player_page_container")
-        return ids.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
+    private fun isYouTubeShorts(root: AccessibilityNodeInfo?, event: AccessibilityEvent): Boolean {
+        if (root != null) {
+            val shortsIds = listOf(
+                "com.google.android.youtube:id/reel_player_page_container",
+                "com.google.android.youtube:id/reel_recycler",
+                "com.google.android.youtube:id/shorts_pivot_button",
+                "com.google.android.youtube:id/reel_watch_fragment_root"
+            )
+            if (shortsIds.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }) {
+                return true
+            }
+            if (hasShortsDescNode(root, 0)) {
+                return true
+            }
+        }
+
+        // Fallback: if the overlay is already up on YouTube and a scroll event fires, stay active
+        return overlayView != null &&
+            lastActivePkg == "com.google.android.youtube" &&
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+    }
+
+    private fun hasShortsDescNode(node: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 5) return false
+        val desc = node.contentDescription?.toString()?.lowercase(Locale.getDefault())
+        if (desc != null && (desc.contains("shorts") || desc.contains("remix"))) {
+            return true
+        }
+        val childCount = node.childCount.coerceAtMost(12)
+        for (i in 0 until childCount) {
+            val child = node.getChild(i) ?: continue
+            val matched = hasShortsDescNode(child, depth + 1)
+            child.recycle()
+            if (matched) return true
+        }
+        return false
     }
 
     private fun todayString(): String =
@@ -183,7 +234,6 @@ class ReelCounterService : AccessibilityService() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // Gravity.END means positive dx moves left toward the center
                     val dx = (initialTouchX - event.rawX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
                     params.x = (initialX + dx).coerceAtLeast(0)
