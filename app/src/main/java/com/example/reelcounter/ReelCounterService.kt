@@ -1,10 +1,7 @@
 package com.example.reelcounter
 
 import android.accessibilityservice.AccessibilityService
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
@@ -29,16 +26,7 @@ class ReelCounterService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var isTimerRunning = false
-    private var isScreenReceiverRegistered = false
     private var lastTickTime = 0L
-
-    private val screenOffReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                hideOverlay()
-            }
-        }
-    }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -63,20 +51,14 @@ class ReelCounterService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        if (!isScreenReceiverRegistered) {
-            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
-            isScreenReceiverRegistered = true
-        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
 
-        // Ignore System UI and our own overlay so it never blinks
         if (pkg == "com.android.systemui" || pkg == packageName) return
 
-        // Hide immediately when switching to any other app or home screen
         if (pkg != "com.instagram.android" && pkg != "com.google.android.youtube") {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 hideOverlay()
@@ -129,10 +111,10 @@ class ReelCounterService : AccessibilityService() {
     private fun renderMood(totalSeconds: Long) {
         val fifteenMinBlocks = (totalSeconds / (15L * 60L)).toInt()
         val catDrawable = when {
-            fifteenMinBlocks >= 3 -> R.drawable.cat_furious // 45+ min
-            fifteenMinBlocks == 2 -> R.drawable.cat_mad     // 30–44 min
-            fifteenMinBlocks == 1 -> R.drawable.cat_annoyed // 15–29 min
-            else -> R.drawable.cat_calm                   // 0–14 min
+            fifteenMinBlocks >= 3 -> R.drawable.cat_furious
+            fifteenMinBlocks == 2 -> R.drawable.cat_mad
+            fifteenMinBlocks == 1 -> R.drawable.cat_annoyed
+            else -> R.drawable.cat_calm
         }
         catIcon?.setImageResource(catDrawable)
 
@@ -189,9 +171,5 @@ class ReelCounterService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         hideOverlay()
-        if (isScreenReceiverRegistered) {
-            unregisterReceiver(screenOffReceiver)
-            isScreenReceiverRegistered = false
-        }
     }
 }
