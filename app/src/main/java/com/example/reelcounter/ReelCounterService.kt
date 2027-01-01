@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,6 +48,8 @@ class ReelCounterService : AccessibilityService() {
                 isTimerRunning = false
                 return
             }
+
+            checkDailyResetSummary()
 
             val now = System.currentTimeMillis()
             val elapsedSec = ((now - lastTickTime) / 1000L).coerceAtLeast(0L)
@@ -144,7 +147,6 @@ class ReelCounterService : AccessibilityService() {
             return
         }
 
-        // YouTube Shorts often reports fromIndex = -1; use vertical scroll delta + cooldown
         val deltaY = abs(event.scrollDeltaY)
         val hasMeaningfulScroll = deltaY >= 80 || (event.scrollDeltaY == 0 && event.toIndex >= 0)
         if (hasMeaningfulScroll && now - lastCountTime > SHORTS_SWIPE_COOLDOWN_MS) {
@@ -199,8 +201,49 @@ class ReelCounterService : AccessibilityService() {
     private fun todayString(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-    private fun timeKey(): String = "time_${todayString()}"
-    private fun countKey(): String = "count_${todayString()}"
+    private fun timeKey(day: String = todayString()): String = "time_$day"
+    private fun countKey(day: String = todayString()): String = "count_$day"
+
+    private fun formatSummaryTime(totalSeconds: Long): String {
+        val hours = totalSeconds / 3600L
+        val mins = (totalSeconds % 3600L) / 60L
+        val secs = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.getDefault(), "%dh %02dm %02ds", hours, mins, secs)
+        } else {
+            String.format(Locale.getDefault(), "%dm %02ds", mins, secs)
+        }
+    }
+
+    private fun checkDailyResetSummary() {
+        val prefs = getSharedPreferences("reel_stats", Context.MODE_PRIVATE)
+        val today = todayString()
+        val lastDay = prefs.getString("last_active_day", null)
+
+        if (lastDay == null) {
+            prefs.edit().putString("last_active_day", today).apply()
+            return
+        }
+
+        if (lastDay != today) {
+            val prevCount = prefs.getInt(countKey(lastDay), 0)
+            val prevSeconds = prefs.getLong(timeKey(lastDay), 0L)
+            val summary = "Yesterday ($lastDay): $prevCount reels • ${formatSummaryTime(prevSeconds)}"
+
+            prefs.edit()
+                .putString("last_active_day", today)
+                .putString("last_summary_text", summary)
+                .apply()
+
+            if (prevCount > 0 || prevSeconds > 0L) {
+                Toast.makeText(this, summary, Toast.LENGTH_LONG).show()
+            }
+
+            // Refresh UI immediately for the new day
+            reelCountText?.text = "${getCountToday()}"
+            renderMood(getSecondsToday())
+        }
+    }
 
     private fun getSecondsToday(): Long {
         val prefs = getSharedPreferences("reel_stats", Context.MODE_PRIVATE)
@@ -284,6 +327,8 @@ class ReelCounterService : AccessibilityService() {
     }
 
     private fun showOverlay() {
+        checkDailyResetSummary()
+
         if (overlayView == null) {
             val prefs = getSharedPreferences("reel_stats", Context.MODE_PRIVATE)
             val savedX = prefs.getInt("overlay_x", 24)
