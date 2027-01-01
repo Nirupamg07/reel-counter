@@ -20,6 +20,7 @@ class ReelCounterService : AccessibilityService() {
     private var counterText: TextView? = null
 
     private var lastCountTime = 0L
+    private var lastReelIndex = -1
     private val SCROLL_COOLDOWN_MS = 450L
 
     override fun onServiceConnected() {
@@ -38,6 +39,7 @@ class ReelCounterService : AccessibilityService() {
         if (pkg != "com.instagram.android" && pkg != "com.google.android.youtube") {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 hideOverlay()
+                lastReelIndex = -1
             }
             return
         }
@@ -52,15 +54,22 @@ class ReelCounterService : AccessibilityService() {
         if (isReelsOrShorts) {
             showOverlay()
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                val currentIndex = event.fromIndex
                 val now = System.currentTimeMillis()
-                if (now - lastCountTime > SCROLL_COOLDOWN_MS) {
+
+                // Only count if the list actually moved to a different item index
+                if (currentIndex >= 0 && currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
+                    // Don't count the very first Reel index captured when opening the tab
+                    if (lastReelIndex != -1) {
+                        incrementTodayCount()
+                    }
+                    lastReelIndex = currentIndex
                     lastCountTime = now
-                    incrementTodayCount()
                 }
             }
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // Only hide inside IG/YT when you actually leave the Reels/Shorts tab
             hideOverlay()
+            lastReelIndex = -1
         }
     }
 
