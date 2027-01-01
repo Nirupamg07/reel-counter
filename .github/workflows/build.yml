@@ -11,6 +11,7 @@ permissions:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ANDROID_USER_HOME: /home/runner/.android
 
 jobs:
   build:
@@ -42,7 +43,7 @@ jobs:
       - name: Create Gradle wrapper and build debug APK
         run: |
           gradle wrapper --gradle-version 8.7
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon -Pandroid.injected.signing.store.file=/home/runner/.android/debug.keystore -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android
       - uses: actions/upload-artifact@v4
         with:
           name: reel-counter-apk
