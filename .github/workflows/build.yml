@@ -21,10 +21,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Restore permanent debug keystore
+      - - name: Restore permanent debug keystore
         run: |
           mkdir -p ~/.android
-          echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
+          printf '%s' "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | tr -d ' \n\r\t' | base64 -d > ~/.android/debug.keystore
+          ls -lh ~/.android/debug.keystore
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep SHA256
       - name: Install Android SDK packages & accept licenses
         run: |
           mkdir -p "$ANDROID_HOME/cmdline-tools"
