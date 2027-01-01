@@ -30,8 +30,19 @@ class ReelCounterService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
-        val root = rootInActiveWindow ?: return
 
+        // Ignore System UI (status bar, network speed, volume) and our own overlay
+        if (pkg == "com.android.systemui" || pkg == packageName) return
+
+        // If another real app or home screen takes focus, hide immediately
+        if (pkg != "com.instagram.android" && pkg != "com.google.android.youtube") {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                hideOverlay()
+            }
+            return
+        }
+
+        val root = rootInActiveWindow ?: return
         val isReelsOrShorts = when (pkg) {
             "com.instagram.android" -> isInstagramReels(root)
             "com.google.android.youtube" -> isYouTubeShorts(root)
@@ -47,7 +58,8 @@ class ReelCounterService : AccessibilityService() {
                     incrementTodayCount()
                 }
             }
-        } else {
+        } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Only hide inside IG/YT when you actually leave the Reels/Shorts tab
             hideOverlay()
         }
     }
