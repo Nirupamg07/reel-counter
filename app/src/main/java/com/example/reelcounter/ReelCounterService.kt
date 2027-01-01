@@ -20,7 +20,7 @@ class ReelCounterService : AccessibilityService() {
     private var counterText: TextView? = null
 
     private var lastCountTime = 0L
-    private val SCROLL_COOLDOWN_MS = 1200L
+    private val SCROLL_COOLDOWN_MS = 400L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
