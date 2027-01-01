@@ -1,13 +1,26 @@
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/counterText"
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:background="#CC000000"
-    android:paddingLeft="14dp"
-    android:paddingTop="8dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="8dp"
-    android:text="Reels: 0"
-    android:textColor="#FFFFFF"
-    android:textSize="16sp"
-    android:textStyle="bold" />
+    android:layout_height="wrap_content">
+
+    <ImageView
+        android:id="@+id/catIcon"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:contentDescription="Mood cat"
+        android:src="@drawable/cat_calm" />
+
+    <TextView
+        android:id="@+id/counterText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="4dp"
+        android:background="#CC000000"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="1dp"
+        android:text="00:00"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+</FrameLayout>
