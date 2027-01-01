@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -21,6 +22,7 @@ class ReelCounterService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
     private var catIcon: ImageView? = null
     private var reelCountText: TextView? = null
     private var counterText: TextView? = null
@@ -142,6 +144,14 @@ class ReelCounterService : AccessibilityService() {
         return next
     }
 
+    private fun saveOverlayPosition(x: Int, y: Int) {
+        getSharedPreferences("reel_stats", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("overlay_x", x)
+            .putInt("overlay_y", y)
+            .apply()
+    }
+
     private fun renderMood(totalSeconds: Long) {
         val fifteenMinBlocks = (totalSeconds / (15L * 60L)).toInt()
         val catDrawable = when {
@@ -157,8 +167,45 @@ class ReelCounterService : AccessibilityService() {
         counterText?.text = String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
     }
 
+    private fun attachDragListener(view: View, params: WindowManager.LayoutParams) {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+
+        view.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    // Gravity.END means positive dx moves left toward the center
+                    val dx = (initialTouchX - event.rawX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    params.x = (initialX + dx).coerceAtLeast(0)
+                    params.y = (initialY + dy).coerceAtLeast(0)
+                    windowManager?.updateViewLayout(v, params)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    saveOverlayPosition(params.x, params.y)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     private fun showOverlay() {
         if (overlayView == null) {
+            val prefs = getSharedPreferences("reel_stats", Context.MODE_PRIVATE)
+            val savedX = prefs.getInt("overlay_x", 24)
+            val savedY = prefs.getInt("overlay_y", 160)
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -167,18 +214,22 @@ class ReelCounterService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = 24
-                y = 160
+                x = savedX
+                y = savedY
             }
 
-            overlayView = LayoutInflater.from(this).inflate(R.layout.floating_counter, null)
-            catIcon = overlayView?.findViewById(R.id.catIcon)
-            reelCountText = overlayView?.findViewById(R.id.reelCountText)
-            counterText = overlayView?.findViewById(R.id.counterText)
+            val view = LayoutInflater.from(this).inflate(R.layout.floating_counter, null)
+            catIcon = view.findViewById(R.id.catIcon)
+            reelCountText = view.findViewById(R.id.reelCountText)
+            counterText = view.findViewById(R.id.counterText)
 
             reelCountText?.text = "${getCountToday()}"
             renderMood(getSecondsToday())
-            windowManager?.addView(overlayView, params)
+            attachDragListener(view, params)
+
+            overlayView = view
+            overlayParams = params
+            windowManager?.addView(view, params)
         }
 
         if (!isTimerRunning) {
@@ -195,6 +246,7 @@ class ReelCounterService : AccessibilityService() {
         if (overlayView != null) {
             windowManager?.removeView(overlayView)
             overlayView = null
+            overlayParams = null
             catIcon = null
             reelCountText = null
             counterText = null
