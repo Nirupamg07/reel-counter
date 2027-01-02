@@ -36,11 +36,17 @@ class ReelCounterService : AccessibilityService() {
     private var lastCountTime = 0L
     private var lastReelIndex = -1
     private val SCROLL_COOLDOWN_MS = 450L
-    private val SHORTS_SWIPE_COOLDOWN_MS = 900L
+    private val FALLBACK_SWIPE_COOLDOWN_MS = 900L
 
     private var lastActivePkg: String? = null
-    private var lastNonShortEventTime = 0L
+    private var lastNonReelEventTime = 0L
     private val HIDE_GRACE_MS = 1200L
+
+    private val SUPPORTED_PACKAGES = setOf(
+        "com.instagram.android",
+        "com.google.android.youtube",
+        "com.facebook.katana"
+    )
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -77,7 +83,7 @@ class ReelCounterService : AccessibilityService() {
 
         val now = System.currentTimeMillis()
 
-        if (pkg != "com.instagram.android" && pkg != "com.google.android.youtube") {
+        if (pkg !in SUPPORTED_PACKAGES) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 hideOverlay()
                 lastReelIndex = -1
@@ -90,28 +96,31 @@ class ReelCounterService : AccessibilityService() {
         val isReelsOrShorts = when (pkg) {
             "com.instagram.android" -> root != null && isInstagramReels(root)
             "com.google.android.youtube" -> isYouTubeShorts(root, event)
+            "com.facebook.katana" -> isFacebookReels(root, event)
             else -> false
         }
 
         if (isReelsOrShorts) {
             lastActivePkg = pkg
-            lastNonShortEventTime = 0L
+            lastNonReelEventTime = 0L
             showOverlay()
 
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                if (pkg == "com.google.android.youtube") {
-                    handleYouTubeShortsScroll(event, now)
-                } else {
-                    handleIndexedScroll(event, now)
+                when (pkg) {
+                    "com.google.android.youtube",
+                    "com.facebook.katana" -> handleScrollWithFallback(event, now)
+                    else -> handleIndexedScroll(event, now)
                 }
             }
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (lastActivePkg == "com.google.android.youtube" && pkg == "com.google.android.youtube") {
-                if (lastNonShortEventTime == 0L) {
-                    lastNonShortEventTime = now
+            if ((lastActivePkg == "com.google.android.youtube" || lastActivePkg == "com.facebook.katana") &&
+                pkg == lastActivePkg
+            ) {
+                if (lastNonReelEventTime == 0L) {
+                    lastNonReelEventTime = now
                     return
                 }
-                if (now - lastNonShortEventTime < HIDE_GRACE_MS) {
+                if (now - lastNonReelEventTime < HIDE_GRACE_MS) {
                     return
                 }
             }
@@ -133,7 +142,7 @@ class ReelCounterService : AccessibilityService() {
         }
     }
 
-    private fun handleYouTubeShortsScroll(event: AccessibilityEvent, now: Long) {
+    private fun handleScrollWithFallback(event: AccessibilityEvent, now: Long) {
         val currentIndex = event.fromIndex
         if (currentIndex >= 0) {
             if (currentIndex != lastReelIndex && now - lastCountTime > SCROLL_COOLDOWN_MS) {
@@ -149,7 +158,7 @@ class ReelCounterService : AccessibilityService() {
 
         val deltaY = abs(event.scrollDeltaY)
         val hasMeaningfulScroll = deltaY >= 80 || (event.scrollDeltaY == 0 && event.toIndex >= 0)
-        if (hasMeaningfulScroll && now - lastCountTime > SHORTS_SWIPE_COOLDOWN_MS) {
+        if (hasMeaningfulScroll && now - lastCountTime > FALLBACK_SWIPE_COOLDOWN_MS) {
             val newCount = incrementCountToday()
             reelCountText?.text = "$newCount"
             lastCountTime = now
@@ -172,7 +181,7 @@ class ReelCounterService : AccessibilityService() {
             if (shortsIds.any { root.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }) {
                 return true
             }
-            if (hasShortsDescNode(root, 0)) {
+            if (hasKeywordsInNode(root, listOf("shorts", "remix"), 0)) {
                 return true
             }
         }
@@ -182,16 +191,34 @@ class ReelCounterService : AccessibilityService() {
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
     }
 
-    private fun hasShortsDescNode(node: AccessibilityNodeInfo, depth: Int): Boolean {
-        if (depth > 5) return false
-        val desc = node.contentDescription?.toString()?.lowercase(Locale.getDefault())
-        if (desc != null && (desc.contains("shorts") || desc.contains("remix"))) {
+    private fun isFacebookReels(root: AccessibilityNodeInfo?, event: AccessibilityEvent): Boolean {
+        val className = event.className?.toString()?.lowercase(Locale.getDefault()) ?: ""
+        if (className.contains("reels")) {
             return true
         }
+
+        if (root != null) {
+            if (hasKeywordsInNode(root, listOf("reels", "original audio", "follow"), 0)) {
+                return true
+            }
+        }
+
+        return overlayView != null &&
+            lastActivePkg == "com.facebook.katana" &&
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
+    }
+
+    private fun hasKeywordsInNode(node: AccessibilityNodeInfo, keywords: List<String>, depth: Int): Boolean {
+        if (depth > 5) return false
+        val desc = node.contentDescription?.toString()?.lowercase(Locale.getDefault())
+        val text = node.text?.toString()?.lowercase(Locale.getDefault())
+        if (desc != null && keywords.any { desc.contains(it) }) return true
+        if (text != null && keywords.any { text.contains(it) }) return true
+
         val childCount = node.childCount.coerceAtMost(12)
         for (i in 0 until childCount) {
             val child = node.getChild(i) ?: continue
-            val matched = hasShortsDescNode(child, depth + 1)
+            val matched = hasKeywordsInNode(child, keywords, depth + 1)
             child.recycle()
             if (matched) return true
         }
@@ -239,7 +266,6 @@ class ReelCounterService : AccessibilityService() {
                 Toast.makeText(this, summary, Toast.LENGTH_LONG).show()
             }
 
-            // Refresh UI immediately for the new day
             reelCountText?.text = "${getCountToday()}"
             renderMood(getSecondsToday())
         }
